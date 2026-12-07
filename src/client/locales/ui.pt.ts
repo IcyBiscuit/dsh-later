@@ -23,6 +23,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   quick10m: 'Em 10 minutos',
   quick1h: 'Em 1 hora',
   quickSmart: 'Horário de trabalho',
+  quickHalfPrice: 'Meia tarifa',
   quickCustom: 'Personalizado…',
   dateLabel: 'Data',
   timeLabel: 'Hora',

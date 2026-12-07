@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { IconClose } from '../primitives-compat.js';
-import { addLocalDays, epochFromLocal, localDateOf, localFieldsOf, nextSmartAt, DEFAULT_SMART_WINDOW, type SmartWindowConfig } from '../../smart-window.js';
+import { addLocalDays, epochFromLocal, localDateOf, localFieldsOf, nextHalfPriceAt, nextSmartAt, DEFAULT_SMART_WINDOW, type SmartWindowConfig } from '../../smart-window.js';
 import type { TextLocale } from '../../time-utils.js';
 import { canonicalLocalClock, formatAbsolute, formatRelative } from '../../time-utils.js';
 import { relPhrases } from '../rel-phrases.js';
@@ -78,6 +78,8 @@ type QuickOption =
   | { readonly kind: 'after'; readonly seconds: number; readonly label: string }
   | { readonly kind: 'at'; readonly at: ClientAtInput; readonly epoch: number; readonly label: string }
   | { readonly kind: 'smart'; readonly at: ClientAtInput; readonly epoch: number; readonly label: string }
+  /** 半价时间：固定规则推到下一个「午休 / 下班后」窗口，见 nextHalfPriceAt。 */
+  | { readonly kind: 'halfPrice'; readonly at: ClientAtInput; readonly epoch: number; readonly label: string }
   | { readonly kind: 'custom'; readonly label: string };
 
 /** 今天/明天某时刻的 at 对象。 */
@@ -189,7 +191,7 @@ export function SchedPanel({
   );
 
   // 快捷选项（每分钟重算一次足够；直接跟随 now 简单可靠）。
-  // 「今天晚间」「明天早上」芯片与智能时段均跟随设置页的实时时段配置。
+  // 「今天晚间」「明天早上」芯片与智能 / 半价时段均跟随设置页的实时时段配置。
   const quickOptions = useMemo<QuickOption[]>(() => {
     const options: QuickOption[] = [
       { kind: 'after', seconds: 600, label: t.quick10m },
@@ -203,6 +205,9 @@ export function SchedPanel({
     if (tomorrowMorning !== null && tomorrowMorning.epoch > now) {
       options.push({ kind: 'at', ...tomorrowMorning, label: `${t.tomorrow} ${smartWindow.workStart}` });
     }
+    // 「自定义…」在「工作时间 / 半价时间」之前：后两枚固定收尾，独占最后一行
+    // （网格是两列，`ss-quick-row-start` 负责让它们总是从新行开始）。
+    options.push({ kind: 'custom', label: t.quickCustom });
     const smart = nextSmartAt(now, timeZone, smartWindow);
     if (smart !== null) {
       options.push({
@@ -212,7 +217,17 @@ export function SchedPanel({
         label: t.quickSmart,
       });
     }
-    options.push({ kind: 'custom', label: t.quickCustom });
+    // 半价时间与工作时间共用同一份设置（设置页的五个 HH:mm），但窗口集合不同：
+    // 午休 + 下班后（含跨夜），见 nextHalfPriceTarget。
+    const halfPrice = nextHalfPriceAt(now, timeZone, smartWindow);
+    if (halfPrice !== null) {
+      options.push({
+        kind: 'halfPrice',
+        at: { date: halfPrice.date, time: halfPrice.time, time_zone: halfPrice.time_zone },
+        epoch: halfPrice.epoch,
+        label: t.quickHalfPrice,
+      });
+    }
     return options;
   }, [timeZone, now, t, smartWindow]);
 
@@ -342,12 +357,23 @@ export function SchedPanel({
         {quickOptions.map((option) => {
           const key = keyOf(option);
           const active = selected === key || (option.kind === 'custom' && selected === 'custom');
+          /*
+           * 「工作时间」固定开启新行，让「工作时间 + 半价时间」始终独占芯片区最后一行。
+           * 只靠数组顺序不够：当天可用的芯片数会随「今天晚间」是否存在而变奇数，
+           * 末尾两枚就会分到两行上去。`grid-column-start: 1` 由 sparse 自动放置保证
+           * 从下一行第一列开始，后一枚自然落在第二列。
+           */
+          const className = [
+            'ss-quick-chip',
+            active ? 'ss-active' : '',
+            option.kind === 'smart' ? 'ss-quick-row-start' : '',
+          ].filter(Boolean).join(' ');
           return (
             <button
               key={key}
               type="button"
               aria-pressed={active}
-              className={active ? 'ss-quick-chip ss-active' : 'ss-quick-chip'}
+              className={className}
               onClick={() => {
                 setSelected(key);
                 setError(null);
@@ -434,6 +460,8 @@ function keyOf(option: QuickOption): string {
       return `at-${option.at.date}-${option.at.time}`;
     case 'smart':
       return 'smart';
+    case 'halfPrice':
+      return 'half-price';
     case 'custom':
       return 'custom';
   }

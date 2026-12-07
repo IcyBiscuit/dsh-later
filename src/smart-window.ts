@@ -391,6 +391,72 @@ export function nextSmartTarget(
 }
 
 /**
+ * 计算下一个「半价时间」窗口的本地墙钟目标。
+ *
+ * 半价窗口是**固定规则**，只读设置页那五个 HH:mm，不额外取数：
+ *  - 午休窗口 `[lunchStart, lunchEnd)`；
+ *  - 下班后窗口 `[workEnd, 次日 workStart)`——跨过零点，所以凌晨也算下班后；
+ *  - 其余两段 `[workStart, lunchStart)` 与 `[lunchEnd, workEnd)` 不可发。
+ *
+ * 规则与「工作时间」芯片同构，但窗口集合不同：当前已在窗口内 → `now + 2 分钟`；
+ * 在窗口外 → 下一个窗口起点。`eveningEnd`（夜间静默起点）**不参与**本函数：
+ * 用户显式点「半价时间」时，22:00–次日 09:00 仍属于下班后半价窗口；夜间静默只
+ * 约束智能排期（{@link nextSmartTarget}）。
+ *
+ * ## 2 分钟下限与窗口末端的两种冲突
+ *
+ * 目标必须至少 `SMART_MIN_DELAY_MS` 之后，但窗口可能只剩不到 2 分钟：
+ *  - `08:59`（下班后窗口 1 分钟后结束）→ `now + 2` 会落进工作时段，取下一个窗口
+ *    起点 12:00；
+ *  - `13:59`（午休即将结束）→ 同理取 18:00；
+ *  - `11:59`（午休 1 分钟后开始）→ 取 `now + 2`（12:01），它已在窗口内；
+ *  - `17:59`（下班 1 分钟后开始）→ 取 `now + 2`（18:01）。
+ *
+ * 窗口本身短于 2 分钟时（设置里允许，例如 `lunchStart=12:00, lunchEnd=12:01`）
+ * 两个约束无法同时满足；这里与 {@link nextSmartTarget} 的兜底一致，**优先保证
+ * 2 分钟下限**。正常配置（午休以小时计）不会走到这一支。
+ *
+ * @param now - 当前墙钟 epoch 毫秒。
+ * @param timeZone - 用户显式选定的 IANA 时区。
+ * @param window - 时段配置（默认 {@link DEFAULT_SMART_WINDOW}）。
+ * @returns 目标 epoch 毫秒（严格位于未来，且至少 `SMART_MIN_DELAY_MS` 之后）。
+ */
+export function nextHalfPriceTarget(
+  now: number,
+  timeZone: string,
+  window: SmartWindowConfig = DEFAULT_SMART_WINDOW,
+): number {
+  if (!isValidWindow(window)) throw new TypeError('smart window configuration is invalid');
+  const fields = localFieldsOf(now, timeZone);
+  const minutes = fields.hour * 60 + fields.minute;
+  const workStart = hhmmToMinutes(window.workStart) as number;
+  const lunchStart = hhmmToMinutes(window.lunchStart) as number;
+  const lunchEnd = hhmmToMinutes(window.lunchEnd) as number;
+  const workEnd = hhmmToMinutes(window.workEnd) as number;
+  const inLunch = minutes >= lunchStart && minutes < lunchEnd;
+  const afterWork = minutes >= workEnd || minutes < workStart;
+  const minTarget = now + SMART_MIN_DELAY_MS;
+  if (inLunch || afterWork) {
+    // 是否仍在该窗口内，必须用**目标时刻**的墙钟判断：`now` 的分钟数 + 2
+    // 在跨零点（23:59 → 00:01）或 DST 偏移变化时并不等于目标时刻的分钟数。
+    const targetMinutes = (() => {
+      const targetFields = localFieldsOf(minTarget, timeZone);
+      return targetFields.hour * 60 + targetFields.minute;
+    })();
+    const stillInLunch = inLunch && targetMinutes < lunchEnd;
+    const stillAfterWork = afterWork && (targetMinutes >= workEnd || targetMinutes < workStart);
+    if (stillInLunch || stillAfterWork) return minTarget;
+  }
+  // 窗口外，或 `now + 2` 会越过当前窗口末端：取下一个窗口起点（午休开始 / 下班）。
+  const nextStart = Math.min(
+    nextMinutesAfter(now, timeZone, lunchStart),
+    nextMinutesAfter(now, timeZone, workEnd),
+  );
+  // 起点落在 2 分钟下限内时取 `now + 2`：它通常已进入该窗口（11:59 → 12:01）。
+  return nextStart > minTarget ? nextStart : minTarget;
+}
+
+/**
  * 把本地墙钟字符串（date YYYY-MM-DD、time HH:mm[:ss]）在指定时区解析为 epoch。
  * 用于自定义时间的预览与合法性校验。解析失败返回 undefined（如 DST 缺口）。
  */
@@ -445,20 +511,15 @@ export function epochFromLocal(
 }
 
 /**
- * 智能模式的一站式目标构造：返回可直接作为 `at` 对象使用的本地日历字段。
- * @returns null 当配置非法或无法解析时。
+ * 把目标 epoch 投影成可直接作为 `at` 对象使用的本地日历字段。
+ *
+ * 两个一站式构造（智能 / 半价）共用这一处日期时间格式化，避免出现第二份
+ * 「补零拼 `date`/`time`」的实现。
  */
-export function nextSmartAt(
-  now: number,
+function localAtFromTarget(
+  target: number,
   timeZone: string,
-  window: SmartWindowConfig = DEFAULT_SMART_WINDOW,
 ): { date: string; time: string; time_zone: string; epoch: number } | null {
-  let target: number;
-  try {
-    target = nextSmartTarget(now, timeZone, window);
-  } catch {
-    return null;
-  }
   let parts: LocalFields;
   try {
     parts = localFieldsOf(target, timeZone);
@@ -473,4 +534,41 @@ export function nextSmartAt(
     time_zone: timeZone,
     epoch: target,
   };
+}
+
+/**
+ * 智能模式的一站式目标构造：返回可直接作为 `at` 对象使用的本地日历字段。
+ * @returns null 当配置非法或无法解析时。
+ */
+export function nextSmartAt(
+  now: number,
+  timeZone: string,
+  window: SmartWindowConfig = DEFAULT_SMART_WINDOW,
+): { date: string; time: string; time_zone: string; epoch: number } | null {
+  let target: number;
+  try {
+    target = nextSmartTarget(now, timeZone, window);
+  } catch {
+    return null;
+  }
+  return localAtFromTarget(target, timeZone);
+}
+
+/**
+ * 「半价时间」的一站式目标构造：与 {@link nextSmartAt} 同形状，供面板直接当
+ * `at` 使用。
+ * @returns null 当配置非法或无法解析时。
+ */
+export function nextHalfPriceAt(
+  now: number,
+  timeZone: string,
+  window: SmartWindowConfig = DEFAULT_SMART_WINDOW,
+): { date: string; time: string; time_zone: string; epoch: number } | null {
+  let target: number;
+  try {
+    target = nextHalfPriceTarget(now, timeZone, window);
+  } catch {
+    return null;
+  }
+  return localAtFromTarget(target, timeZone);
 }
