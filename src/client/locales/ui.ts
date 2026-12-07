@@ -57,7 +57,8 @@ export const zh = {
   /** 快捷选项 */
   quick10m: '10分钟后',
   quick1h: '1小时后',
-  quickSmart: '工作时间',
+  quickSmart: '双倍顶峰作案',
+  quickHalfPrice: '等待梁文谷时间',
   quickCustom: '自定义…',
   /** 自定义输入 */
   dateLabel: '日期',
@@ -210,6 +211,7 @@ const en: { [K in keyof typeof zh]: string } = {
   quick10m: 'In 10 minutes',
   quick1h: 'In 1 hour',
   quickSmart: 'Work hours',
+  quickHalfPrice: 'Half-price hours',
   quickCustom: 'Custom…',
   dateLabel: 'Date',
   timeLabel: 'Time',

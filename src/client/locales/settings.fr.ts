@@ -39,7 +39,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   maxPromptCharsLabel: 'Nombre maximal de caractères',
   maxPromptCharsHint: 'Nombre maximal de caractères par rappel (effectif uniquement quand « Autoriser les rappels longs » est activé).',
   maxPromptCharsLockedHint: 'Réglable après avoir activé « Autoriser les rappels longs ».',
-  smartWindowHint: 'Utilisé par la puce « Heures de travail » et la programmation automatique du mode intelligent.',
+  smartWindowHint: 'Utilisé par les puces « Heures de travail » et « Tarif réduit », ainsi que par la programmation automatique du mode intelligent.',
   smartWindowOrderHint: 'Les cinq plages doivent croître dans cet ordre : début du travail < début de la pause déjeuner < fin de la pause déjeuner < fin du travail < début du silence nocturne.',
   workStartLabel: 'Début de la journée de travail',
   workEndLabel: 'Fin de la journée de travail (début de soirée)',

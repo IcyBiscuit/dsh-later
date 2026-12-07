@@ -100,7 +100,7 @@ Click the **"Schedule send"** button to the right of the input box. The panel us
 
 | Capability | Description |
 |---|---|
-| Quick chips | One-tap `in 10 minutes` / `in 1 hour` / `work hours` (configurable in settings) |
+| Quick chips | One-tap `in 10 minutes` / `in 1 hour` / `work hours` / `half-price hours` (configurable in settings) |
 | Custom time | "Custom…" opens date + time inputs |
 | Task list | This conversation's scheduled items, deletable one by one |
 
@@ -285,7 +285,7 @@ Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler
 | Max schedules per session | Max reminders allowed in one conversation | 100 |
 | Allow long prompts | Lift the 1000-character default cap | Off |
 | Custom cap | Character cap when `allowLongPrompts` is on | 1000 |
-| Work hours / lunch / night quiet | Five HH:mm fields driving smart slots and auto-scheduling | See settings page |
+| Work hours / lunch / night quiet | Five HH:mm fields driving quick chips (incl. half-price) and auto-scheduling | See settings page |
 | Interjection delivery | Which queue "Send interjection" uses: own turn (default, safe) / current turn (faster, can drop in an edge case) | Own turn |
 | Delivery confirmation / on unconfirmed | Whether to verify a reminder really landed, and what to do when it isn't confirmed | On / keep |
 | Clock icon style | `auto` (by kernel version) / `modern` / `classic` | auto |

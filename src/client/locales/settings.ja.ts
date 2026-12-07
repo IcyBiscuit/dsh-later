@@ -39,7 +39,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   maxPromptCharsLabel: '本文の文字数上限',
   maxPromptCharsHint: 'リマインダー本文の最大文字数です（「長い本文のリマインダーを許可」がオンのときだけ有効）。',
   maxPromptCharsLockedHint: '「長い本文のリマインダーを許可」をオンにすると調整できます。',
-  smartWindowHint: '「勤務時間」チップとスマートモードの自動スケジュールに使います。',
+  smartWindowHint: '「勤務時間」「半額時間」チップとスマートモードの自動スケジュールに使います。',
   smartWindowOrderHint: '5 つの時間帯は次の順で増えていく必要があります：勤務開始 < 昼休み開始 < 昼休み終了 < 勤務終了 < 夜間の静寂開始。',
   workStartLabel: '勤務時間の開始',
   workEndLabel: '勤務時間の終了（夕方の開始）',

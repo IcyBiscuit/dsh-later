@@ -32,8 +32,15 @@ export declare function addLocalDays(date: string, days: number): string;
 export declare function localFieldsOf(epoch: number, timeZone: string): LocalFields;
 export declare function resolveWallClock(epochOnDay: number, timeZone: string, hour: number, minute: number, second?: number): number | undefined;
 export declare function nextSmartTarget(now: number, timeZone: string, window?: SmartWindowConfig): number;
+export declare function nextHalfPriceTarget(now: number, timeZone: string, window?: SmartWindowConfig): number;
 export declare function epochFromLocal(date: string, time: string, timeZone: string): number | undefined;
 export declare function nextSmartAt(now: number, timeZone: string, window?: SmartWindowConfig): {
+    date: string;
+    time: string;
+    time_zone: string;
+    epoch: number;
+} | null;
+export declare function nextHalfPriceAt(now: number, timeZone: string, window?: SmartWindowConfig): {
     date: string;
     time: string;
     time_zone: string;

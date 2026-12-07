@@ -26,10 +26,15 @@ import {
   isValidWindow,
   localFieldsOf,
   minutesToHhmm,
+  nextHalfPriceAt,
+  nextHalfPriceTarget,
   nextSmartAt,
   nextSmartTarget,
   sanitizeSmartWindowConfig,
 } from '../lib/smart-window.js';
+// 类型从 `src/` 取（编译期擦除）：`lib/` 下是 `allowJs` 推断出的宽签名，参数默认值
+// 会把 `SmartWindowConfig` 推成 `DEFAULT_SMART_WINDOW` 的字面量类型，传别的 HH:mm 会报错。
+import type { SmartWindowConfig } from '../src/smart-window.ts';
 
 const TZ = 'Asia/Shanghai';
 
@@ -181,4 +186,102 @@ test('epochFromLocal：前拨跳过的墙钟返回 undefined（不静默挪到�
 test('epochFromLocal：既有无 DST 时区行为不变', () => {
   assert.equal(new Date(epochOf('2026-08-19', '14:00', TZ)).toISOString(), '2026-08-19T06:00:00.000Z');
   assert.equal(new Date(epochOf('2026-08-19', '14:00:30', 'UTC')).toISOString(), '2026-08-19T14:00:30.000Z');
+});
+
+// ─── nextHalfPriceTarget：午休 + 下班后（含跨夜） ─────────────────────────
+
+const plus = (iso: string): number => Date.parse(iso);
+
+/**
+ * `lib/*.js` 经 `allowJs` 推断时会把「参数默认值」收成 `DEFAULT_SMART_WINDOW` 的
+ * 字面量类型（`workStart: "09:00"`），于是传别的 HH:mm 会被误判为类型错误。
+ * 生产签名是 `SmartWindowConfig`；这里按真实契约放宽一次，只用于「非法配置」那条用例。
+ */
+const halfPriceTargetWithWindow = nextHalfPriceTarget as (
+  now: number,
+  timeZone: string,
+  window?: SmartWindowConfig,
+) => number;
+
+test('nextHalfPriceTarget 上班时段 → 下一个半价窗口起点（午休 12:00）', () => {
+  // 2026-08-19 10:00 +08
+  const now = plus('2026-08-19T02:00:00.000Z');
+  assert.equal(new Date(nextHalfPriceTarget(now, TZ)).toISOString(), '2026-08-19T04:00:00.000Z');
+});
+
+test('nextHalfPriceTarget 下午上班时段 → 下班 18:00', () => {
+  const now = plus('2026-08-19T07:00:00.000Z'); // 15:00 +08
+  assert.equal(new Date(nextHalfPriceTarget(now, TZ)).toISOString(), '2026-08-19T10:00:00.000Z');
+});
+
+test('nextHalfPriceTarget 午休内 → now + 2 分钟', () => {
+  const now = plus('2026-08-19T05:00:00.000Z'); // 13:00 +08
+  const target = nextHalfPriceTarget(now, TZ);
+  assert.equal(target, now + SMART_MIN_DELAY_MS);
+});
+
+test('nextHalfPriceTarget 下班后 → now + 2 分钟（夜间静默不参与）', () => {
+  const now = plus('2026-08-19T11:00:00.000Z'); // 19:00 +08
+  assert.equal(nextHalfPriceTarget(now, TZ), now + SMART_MIN_DELAY_MS);
+});
+
+test('nextHalfPriceTarget 跨零点仍是下班后 → now + 2 分钟', () => {
+  const now = plus('2026-08-19T15:30:00.000Z'); // 23:30 +08
+  assert.equal(nextHalfPriceTarget(now, TZ), now + SMART_MIN_DELAY_MS);
+});
+
+test('nextHalfPriceTarget 凌晨（< workStart）算下班后 → now + 2 分钟', () => {
+  const now = plus('2026-08-18T18:00:00.000Z'); // 8/19 02:00 +08
+  assert.equal(nextHalfPriceTarget(now, TZ), now + SMART_MIN_DELAY_MS);
+});
+
+test('nextHalfPriceTarget 08:59 下班窗口只剩 1 分钟 → 不落进工作时段，取 12:00', () => {
+  const now = plus('2026-08-19T00:59:00.000Z'); // 08:59 +08
+  assert.equal(new Date(nextHalfPriceTarget(now, TZ)).toISOString(), '2026-08-19T04:00:00.000Z');
+});
+
+test('nextHalfPriceTarget 13:59 午休只剩 1 分钟 → 不落进工作时段，取 18:00', () => {
+  const now = plus('2026-08-19T05:59:00.000Z'); // 13:59 +08
+  assert.equal(new Date(nextHalfPriceTarget(now, TZ)).toISOString(), '2026-08-19T10:00:00.000Z');
+});
+
+test('nextHalfPriceTarget 11:59 午休 1 分钟后开始 → now + 2 分钟即落在午休内', () => {
+  const now = plus('2026-08-19T03:59:00.000Z'); // 11:59 +08
+  const target = nextHalfPriceTarget(now, TZ);
+  assert.equal(target, now + SMART_MIN_DELAY_MS);
+  const f = localFieldsOf(target, TZ);
+  assert.equal(f.hour, 12);
+  assert.equal(f.minute, 1);
+});
+
+test('nextHalfPriceTarget 17:59 下班 1 分钟后开始 → now + 2 分钟即落在下班后', () => {
+  const now = plus('2026-08-19T09:59:00.000Z'); // 17:59 +08
+  const target = nextHalfPriceTarget(now, TZ);
+  assert.equal(target, now + SMART_MIN_DELAY_MS);
+  assert.equal(localFieldsOf(target, TZ).hour, 18);
+});
+
+test('nextHalfPriceTarget 非法时段配置抛 TypeError', () => {
+  assert.throws(
+    () => halfPriceTargetWithWindow(Date.now(), TZ, { ...DEFAULT_SMART_WINDOW, workStart: '13:00' }),
+    TypeError,
+  );
+});
+
+test('nextHalfPriceAt 返回可用的 at 对象（回解析一致）', () => {
+  const at = nextHalfPriceAt(plus('2026-08-19T07:00:00.000Z'), TZ); // 15:00 +08 → 18:00
+  assert.ok(at !== null);
+  assert.equal(at.time_zone, TZ);
+  assert.equal(at.time, '18:00:00');
+  assert.equal(epochFromLocal(at.date, at.time, TZ), at.epoch);
+});
+
+test('nextHalfPriceTarget 在 UTC 负偏移时区仍按当地墙钟判定', () => {
+  // 2026-11-01 15:00 America/Los_Angeles → 当地 18:00
+  const tz = 'America/Los_Angeles';
+  const now = epochFromLocal('2026-11-01', '15:00', tz);
+  const target = nextHalfPriceTarget(now, tz);
+  const f = localFieldsOf(target, tz);
+  assert.equal(f.hour, 18);
+  assert.equal(f.minute, 0);
 });

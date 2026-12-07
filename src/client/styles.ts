@@ -413,6 +413,10 @@ const COMPONENTS = [
 '.ss-quick-grid {',
 '  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;',
 '}',
+/* 「工作时间」从新行第一列开始：它与紧随其后的「半价时间」固定组成最后一行。 */
+'.ss-quick-grid > .ss-quick-row-start {',
+'  grid-column-start: 1;',
+'}',
 '.ss-quick-chip {',
 '  height: 30px; padding: 0 10px;',
 '  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;',
